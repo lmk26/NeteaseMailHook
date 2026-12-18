@@ -41,6 +41,22 @@ object Features {
         default = true
     )
 
+    val COMPACT_DRAWER_ACCOUNT_SPACING = Feature(
+        key = "compact_drawer_account_spacing",
+        category = "侧边栏",
+        title = "缩小邮箱列表右侧间距",
+        summary = "缩小侧边栏邮箱账号与右侧图标之间的间距，避免长邮箱地址过早截断",
+        default = true
+    )
+
+    val MULTILINE_DRAWER_ACCOUNT = Feature(
+        key = "multiline_drawer_account",
+        category = "侧边栏",
+        title = "邮箱列表最多显示两行",
+        summary = "允许侧边栏邮箱账号折行显示（最多两行），避免长邮箱地址被截断",
+        default = true
+    )
+
     // 「我」页面
     val HIDE_MINE_MEMBER_CARD = Feature(
         key = "hide_mine_member_card",
@@ -192,6 +208,8 @@ object Features {
     val ALL: List<Feature> = listOf(
         HIDE_DRAWER_TOOLS,
         HIDE_DRAWER_INTEGRAL,
+        COMPACT_DRAWER_ACCOUNT_SPACING,
+        MULTILINE_DRAWER_ACCOUNT,
         HIDE_MINE_MEMBER_CARD,
         HIDE_MINE_SIGNIN_CARD,
         HIDE_MINE_MAIL_MEMBER_CARD,
