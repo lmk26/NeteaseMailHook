@@ -91,6 +91,14 @@ object Features {
         default = true
     )
 
+    val OPTIMIZE_LIST_SCROLL = Feature(
+        key = "optimize_list_scroll",
+        category = "邮件列表",
+        title = "优化列表滚动流畅度",
+        summary = "扩大邮件列表 ViewHolder 复用池容量，修复滚动时反复重建列表项导致的卡顿",
+        default = true
+    )
+
     val SHOW_FILTER_BAR = Feature(
         key = "show_filter_bar",
         category = "邮件列表",
@@ -181,6 +189,7 @@ object Features {
         DISABLE_HIDE_TOP_BAR,
         DISABLE_HIDE_TOP_GROUP,
         DISABLE_HIDE_BOTTOM_NAV,
+        OPTIMIZE_LIST_SCROLL,
         SHOW_FILTER_BAR,
         PERSISTENT_FILTER_BAR,
         HIDE_FILTER_BAR_HINT,
@@ -196,17 +205,39 @@ object Features {
     private val cache = ConcurrentHashMap<String, Boolean>(32)
 
     // Hot-path volatile flags (zero allocation, zero lock, zero SharedPreferences I/O per frame)
+    @Volatile var hideDrawerIntegral: Boolean = HIDE_DRAWER_INTEGRAL.default
+        private set
+    @Volatile var hideMineMemberCard: Boolean = HIDE_MINE_MEMBER_CARD.default
+        private set
+    @Volatile var hideMineSigninCard: Boolean = HIDE_MINE_SIGNIN_CARD.default
+        private set
+    @Volatile var hideMineMailMemberCard: Boolean = HIDE_MINE_MAIL_MEMBER_CARD.default
+        private set
     @Volatile var disableHideTopBar: Boolean = DISABLE_HIDE_TOP_BAR.default
         private set
     @Volatile var disableHideTopGroup: Boolean = DISABLE_HIDE_TOP_GROUP.default
         private set
     @Volatile var disableHideBottomNav: Boolean = DISABLE_HIDE_BOTTOM_NAV.default
         private set
+    @Volatile var optimizeListScroll: Boolean = OPTIMIZE_LIST_SCROLL.default
+        private set
     @Volatile var showFilterBar: Boolean = SHOW_FILTER_BAR.default
         private set
     @Volatile var persistentFilterBar: Boolean = PERSISTENT_FILTER_BAR.default
         private set
     @Volatile var hideFilterBarHint: Boolean = HIDE_FILTER_BAR_HINT.default
+        private set
+    @Volatile var hideFilterDate: Boolean = HIDE_FILTER_DATE.default
+        private set
+    @Volatile var hideFilterAttach: Boolean = HIDE_FILTER_ATTACH.default
+        private set
+    @Volatile var hideFilterContact: Boolean = HIDE_FILTER_CONTACT.default
+        private set
+    @Volatile var hideFilterListPage: Boolean = HIDE_FILTER_LIST_PAGE.default
+        private set
+    @Volatile var hideFilterRecent: Boolean = HIDE_FILTER_RECENT.default
+        private set
+    @Volatile var hideFilterSkin: Boolean = HIDE_FILTER_SKIN.default
         private set
 
     fun prefs(context: Context): SharedPreferences {
@@ -240,12 +271,23 @@ object Features {
 
     private fun syncHotFlag(key: String, value: Boolean) {
         when (key) {
+            HIDE_DRAWER_INTEGRAL.key -> hideDrawerIntegral = value
+            HIDE_MINE_MEMBER_CARD.key -> hideMineMemberCard = value
+            HIDE_MINE_SIGNIN_CARD.key -> hideMineSigninCard = value
+            HIDE_MINE_MAIL_MEMBER_CARD.key -> hideMineMailMemberCard = value
             DISABLE_HIDE_TOP_BAR.key -> disableHideTopBar = value
             DISABLE_HIDE_TOP_GROUP.key -> disableHideTopGroup = value
             DISABLE_HIDE_BOTTOM_NAV.key -> disableHideBottomNav = value
+            OPTIMIZE_LIST_SCROLL.key -> optimizeListScroll = value
             SHOW_FILTER_BAR.key -> showFilterBar = value
             PERSISTENT_FILTER_BAR.key -> persistentFilterBar = value
             HIDE_FILTER_BAR_HINT.key -> hideFilterBarHint = value
+            HIDE_FILTER_DATE.key -> hideFilterDate = value
+            HIDE_FILTER_ATTACH.key -> hideFilterAttach = value
+            HIDE_FILTER_CONTACT.key -> hideFilterContact = value
+            HIDE_FILTER_LIST_PAGE.key -> hideFilterListPage = value
+            HIDE_FILTER_RECENT.key -> hideFilterRecent = value
+            HIDE_FILTER_SKIN.key -> hideFilterSkin = value
         }
     }
 }

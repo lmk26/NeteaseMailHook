@@ -34,19 +34,6 @@ class HookEntry : IXposedHookLoadPackage {
                     }
                 }
             )
-            XposedBridge.hookMethod(
-                DrawerHooks.setVisibilityMethod,
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val view = param.thisObject as? View ?: return
-                        val visibility = param.args[0] as? Int ?: return
-                        val adjusted = DrawerHooks.filterVisibility(view, visibility)
-                        if (adjusted != visibility) {
-                            param.args[0] = adjusted
-                        }
-                    }
-                }
-            )
             ModuleLog.log("Legacy Hook loaded in ${lpparam.packageName}")
         } catch (t: Throwable) {
             XposedBridge.log("[NeteaseMailHook] Failed to install legacy hooks: ${t.stackTraceToString()}")

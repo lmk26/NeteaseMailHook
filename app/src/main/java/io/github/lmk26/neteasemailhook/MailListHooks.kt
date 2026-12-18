@@ -54,13 +54,21 @@ object MailListHooks {
     private val savedBottomMargins: WeakHashMap<View, Int> = WeakHashMap()
 
     @Volatile
+    private var minRecyclerBottomPaddingPx: Int = 0
+
+    @Volatile
     private var lastKnownTabHeightPx: Int = 0
 
     @Volatile
     private var activeTabLayoutRef: WeakReference<View>? = null
 
     @Volatile
-    private var multiSelectActive: Boolean = false
+    private var activeSelectedModeRef: WeakReference<View>? = null
+
+    private fun isMultiSelectActive(): Boolean {
+        val sm = activeSelectedModeRef?.get() ?: return false
+        return sm.isAttachedToWindow && sm.visibility == View.VISIBLE
+    }
 
     // Home / TabHost IDs
     @Volatile
@@ -145,7 +153,7 @@ object MailListHooks {
         var lastObservedTabTransY = Float.NaN
         var lastObservedTabVis = -1
         tabLayout.viewTreeObserver.addOnPreDrawListener(ViewTreeObserver.OnPreDrawListener {
-            if (multiSelectActive) return@OnPreDrawListener true
+            if (isMultiSelectActive()) return@OnPreDrawListener true
 
             if (Features.disableHideBottomNav) {
                 if (tabLayout.visibility != View.VISIBLE) {
@@ -194,6 +202,16 @@ object MailListHooks {
             homeTabs.add(refs)
         }
 
+        if (selectedMode != null) {
+            activeSelectedModeRef = WeakReference(selectedMode)
+            var lastSmVis = selectedMode.visibility
+            selectedMode.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v.visibility != lastSmVis) {
+                    lastSmVis = v.visibility
+                    v.post { onMultiSelectVisibilityChanged() }
+                }
+            }
+        }
         if (appBar != null) {
             setupAppBarPin(appBar, mainList)
         }
@@ -234,8 +252,12 @@ object MailListHooks {
 
         if (recycler != null) {
             applyRecyclerBottomPadding(recycler)
+            applyRecyclerPoolOptimization(recycler)
             recycler.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 applyRecyclerBottomPadding(v)
+                if (Features.optimizeListScroll) {
+                    ensureRecycledPoolCapacity(v)
+                }
             }
         }
 
@@ -268,8 +290,79 @@ object MailListHooks {
         }
     }
 
+    private const val RECYCLER_CACHE_SIZE = 12
+    private const val RECYCLER_POOL_MAX_SCRAP = 24
+
+    private val optimizedPoolTypes: MutableSet<Int> = Collections.synchronizedSet(mutableSetOf())
+
+    private fun applyRecyclerPoolOptimization(recycler: View) {
+        if (!Features.optimizeListScroll) return
+        try {
+            val rvClass = recycler.javaClass
+            rvClass.getMethod("setItemViewCacheSize", Int::class.javaPrimitiveType)
+                .invoke(recycler, RECYCLER_CACHE_SIZE)
+            ensureRecycledPoolCapacity(recycler)
+        } catch (t: Throwable) {
+            ModuleLog.log("applyRecyclerPoolOptimization error", t)
+        }
+    }
+
+    private fun ensureRecycledPoolCapacity(recycler: View) {
+        try {
+            val rvClass = recycler.javaClass
+            val pool = rvClass.getMethod("getRecycledViewPool").invoke(recycler) ?: return
+            val setMax = pool.javaClass.getMethod(
+                "setMaxRecycledViews",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            )
+
+            // Expand maxScrap for all viewTypes currently present in visible children
+            if (recycler is ViewGroup && recycler.childCount > 0) {
+                val getVh = rvClass.getMethod("getChildViewHolder", View::class.java)
+                val firstVh = getVh.invoke(recycler, recycler.getChildAt(0))
+                if (firstVh != null) {
+                    val getVt = firstVh.javaClass.getMethod("getItemViewType")
+                    for (i in 0 until recycler.childCount) {
+                        val vh = getVh.invoke(recycler, recycler.getChildAt(i)) ?: continue
+                        val vt = getVt.invoke(vh) as? Int ?: continue
+                        if (optimizedPoolTypes.add(vt)) {
+                            setMax.invoke(pool, vt, RECYCLER_POOL_MAX_SCRAP)
+                        }
+                    }
+                }
+            }
+
+            // Also expand any viewTypes already registered in pool's mScrap
+            var c: Class<*>? = pool.javaClass
+            var scrapField: java.lang.reflect.Field? = null
+            while (c != null && scrapField == null) {
+                scrapField = runCatching { c.getDeclaredField("mScrap") }.getOrNull()
+                c = c.superclass
+            }
+            if (scrapField != null) {
+                scrapField.isAccessible = true
+                val sparse = scrapField.get(pool) as? android.util.SparseArray<*>
+                if (sparse != null) {
+                    for (i in 0 until sparse.size()) {
+                        val vt = sparse.keyAt(i)
+                        if (optimizedPoolTypes.add(vt)) {
+                            setMax.invoke(pool, vt, RECYCLER_POOL_MAX_SCRAP)
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Best-effort pool expansion
+        }
+    }
+
     private fun applyRecyclerBottomPadding(recycler: View) {
-        val minBottom = dp(recycler.context, LIST_EXTRA_BOTTOM_PADDING_DP)
+        var minBottom = minRecyclerBottomPaddingPx
+        if (minBottom == 0) {
+            minBottom = dp(recycler.context, LIST_EXTRA_BOTTOM_PADDING_DP)
+            minRecyclerBottomPaddingPx = minBottom
+        }
         if (recycler is ViewGroup && recycler.clipToPadding) {
             recycler.clipToPadding = false
         }
@@ -314,58 +407,29 @@ object MailListHooks {
             indicators.add(refs)
         }
 
+        // Keep hidden indicator sub-views hidden without hooking View.setVisibility globally
+        hintText?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (Features.hideFilterBarHint && v.visibility != View.GONE) {
+                v.visibility = View.GONE
+            }
+        }
+        val toggleButtons = listOf(
+            btnDate to Features.HIDE_FILTER_DATE,
+            btnAttach to Features.HIDE_FILTER_ATTACH,
+            btnContact to Features.HIDE_FILTER_CONTACT,
+            btnListPage to Features.HIDE_FILTER_LIST_PAGE,
+            btnRecent to Features.HIDE_FILTER_RECENT,
+            btnSkin to Features.HIDE_FILTER_SKIN
+        )
+        for ((btn, feat) in toggleButtons) {
+            btn?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (Features.isEnabled(v.context, feat) && !ViewCollapseHelper.isCollapsed(v)) {
+                    ViewCollapseHelper.collapse(v)
+                }
+            }
+        }
+
         applyIndicatorContent(refs)
-    }
-
-    fun filterVisibility(view: View, visibility: Int): Int {
-        val id = view.id
-        if (id == View.NO_ID) return visibility
-
-        if (tabLayoutId != 0 && id == tabLayoutId) {
-            if (visibility != View.VISIBLE &&
-                Features.disableHideBottomNav &&
-                !multiSelectActive
-            ) {
-                return View.VISIBLE
-            }
-            return visibility
-        }
-
-        if (dateIndicatorId != 0 && id == dateIndicatorId) {
-            if (!Features.showFilterBar) {
-                return View.GONE
-            }
-            if (visibility != View.VISIBLE &&
-                Features.persistentFilterBar &&
-                !multiSelectActive
-            ) {
-                return View.VISIBLE
-            }
-            if (visibility == View.VISIBLE) {
-                mainHandler.post { refreshAllBottomOffsets() }
-            }
-            return visibility
-        }
-
-        if (selectedModeId != 0 && id == selectedModeId) {
-            multiSelectActive = (visibility == View.VISIBLE)
-            mainHandler.post { onMultiSelectVisibilityChanged() }
-            return visibility
-        }
-
-        if (visibility != View.GONE) {
-            when (id) {
-                tvIndicatorHintId -> if (id != 0 && Features.hideFilterBarHint) return View.GONE
-                btnDateId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_FILTER_DATE)) return View.GONE
-                btnAttachId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_FILTER_ATTACH)) return View.GONE
-                btnContactId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_FILTER_CONTACT)) return View.GONE
-                btnListPageId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_FILTER_LIST_PAGE)) return View.GONE
-                btnRecentId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_FILTER_RECENT)) return View.GONE
-                btnSkinId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_FILTER_SKIN)) return View.GONE
-            }
-        }
-
-        return visibility
     }
 
     fun onSettingsChanged() {
@@ -387,6 +451,7 @@ object MailListHooks {
                 }
                 for (ml in mainListSnapshot) {
                     applyTopGroupVisualPin(ml)
+                    ml.recycler.get()?.let { applyRecyclerPoolOptimization(it) }
                 }
                 val homeSnapshot = synchronized(homeTabs) {
                     homeTabs.removeAll { it.root.get() == null }
@@ -491,7 +556,8 @@ object MailListHooks {
                 }
                 return@OnPreDrawListener true
             }
-            if (Features.persistentFilterBar && !multiSelectActive) {
+            val multiSelect = isMultiSelectActive()
+            if (Features.persistentFilterBar && !multiSelect) {
                 if (dateIndicator.translationY != 0f) {
                     dateIndicator.animate().cancel()
                     dateIndicator.translationY = 0f
@@ -502,6 +568,10 @@ object MailListHooks {
                 if (dateIndicator.visibility != View.VISIBLE) {
                     dateIndicator.visibility = View.VISIBLE
                 }
+            } else if (!multiSelect && Features.disableHideBottomNav && dateIndicator.visibility == View.VISIBLE) {
+                val baseIndicatorMargin = savedBottomMargins[dateIndicator] ?: 0
+                val targetMargin = baseIndicatorMargin + resolveTabHeight(dateIndicator.context)
+                setBottomMarginIfChanged(dateIndicator, targetMargin)
             }
             true
         })
@@ -513,7 +583,7 @@ object MailListHooks {
     }
 
     private fun applyTabLayoutState(tabLayout: View) {
-        if (Features.disableHideBottomNav && !multiSelectActive) {
+        if (Features.disableHideBottomNav && !isMultiSelectActive()) {
             if (tabLayout.visibility != View.VISIBLE) {
                 tabLayout.visibility = View.VISIBLE
             }
@@ -532,7 +602,8 @@ object MailListHooks {
         val showFilter = Features.showFilterBar
         val persistent = showFilter && Features.persistentFilterBar
 
-        if (!showFilter || multiSelectActive) {
+        val multiSelect = isMultiSelectActive()
+        if (!showFilter || multiSelect) {
             if (dateIndicator.visibility != View.GONE) {
                 dateIndicator.visibility = View.GONE
             }
@@ -568,9 +639,10 @@ object MailListHooks {
         val tabHeight = resolveTabHeight(ctx)
         val visibleTabHeight = resolveVisibleTabHeight(ctx)
 
+        val multiSelect = isMultiSelectActive()
         val baseIndicatorMargin = savedBottomMargins[dateIndicator] ?: 0
         val targetIndicatorMargin = when {
-            !showFilter || multiSelectActive -> baseIndicatorMargin
+            !showFilter || multiSelect -> baseIndicatorMargin
             disableHideBottomNav -> baseIndicatorMargin + tabHeight
             persistentFilter -> baseIndicatorMargin + visibleTabHeight
             else -> baseIndicatorMargin
@@ -580,7 +652,7 @@ object MailListHooks {
         val fabCompose = refs.fabCompose.get()
         if (fabCompose != null) {
             val baseFabMargin = savedBottomMargins[fabCompose] ?: dp(ctx, 76f)
-            val targetFabMargin = if (persistentFilter && !multiSelectActive) {
+            val targetFabMargin = if (persistentFilter && !multiSelect) {
                 val filterClearance = if (hideHint) dp(ctx, 68f) else dp(ctx, 96f)
                 val navOffset = if (disableHideBottomNav) tabHeight else visibleTabHeight
                 max(baseFabMargin, navOffset + filterClearance)

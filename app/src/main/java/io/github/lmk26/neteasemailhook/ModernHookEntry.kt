@@ -48,17 +48,6 @@ class ModernHookEntry : XposedModule() {
                 }
                 result
             }
-            hook(DrawerHooks.setVisibilityMethod).intercept { chain ->
-                val view = chain.thisObject as? View
-                val visibility = chain.getArg(0) as? Int
-                if (view != null && visibility != null) {
-                    val adjusted = DrawerHooks.filterVisibility(view, visibility)
-                    if (adjusted != visibility) {
-                        return@intercept chain.proceed(arrayOf(adjusted))
-                    }
-                }
-                chain.proceed()
-            }
             ModuleLog.log("Modern Hook loaded in ${param.packageName} (api=$apiVersion)")
         }.onFailure {
             ModuleLog.log("Failed to install modern hooks", it)

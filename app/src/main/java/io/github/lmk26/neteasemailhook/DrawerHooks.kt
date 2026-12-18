@@ -80,11 +80,6 @@ object DrawerHooks {
         Boolean::class.javaPrimitiveType
     )
 
-    val setVisibilityMethod: Method = View::class.java.getDeclaredMethod(
-        "setVisibility",
-        Int::class.javaPrimitiveType
-    )
-
     fun markInstalled(): Boolean = installed.compareAndSet(false, true)
 
     fun handleInflate(
@@ -141,30 +136,6 @@ object DrawerHooks {
         } catch (t: Throwable) {
             ModuleLog.log("inflate hook error", t)
         }
-    }
-
-    fun filterVisibility(view: View, visibility: Int): Int {
-        val id = view.id
-        if (id == View.NO_ID) return visibility
-
-        if (visibility != View.GONE) {
-            when (id) {
-                rlIntegralId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_DRAWER_INTEGRAL)) {
-                    return View.GONE
-                }
-                includeMemberCardId, slMemberCardContainerId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_MINE_MEMBER_CARD)) {
-                    return View.GONE
-                }
-                clIntegralTasksId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_MINE_SIGNIN_CARD)) {
-                    return View.GONE
-                }
-                listActivityOperatorId -> if (id != 0 && Features.isEnabled(view.context, Features.HIDE_MINE_MAIL_MEMBER_CARD)) {
-                    return View.GONE
-                }
-            }
-        }
-
-        return MailListHooks.filterVisibility(view, visibility)
     }
 
     private fun ensureIds(context: Context) {
