@@ -12,11 +12,36 @@ android {
         applicationId = "io.github.lmk26.neteasemailhook"
         minSdk = 27
         targetSdk = 37
-        versionCode = 1
+        versionCode = 100
         versionName = "1.0.0"
     }
 
+    val commonStoreFile = providers.gradleProperty("common.signing.storeFile").orNull
+    val commonStorePassword = providers.gradleProperty("common.signing.storePassword").orNull
+    val commonKeyAlias = providers.gradleProperty("common.signing.keyAlias").orNull
+    val commonKeyPassword = providers.gradleProperty("common.signing.keyPassword").orNull
+    val hasCommonSigning = !commonStoreFile.isNullOrBlank() &&
+        !commonStorePassword.isNullOrBlank() &&
+        !commonKeyAlias.isNullOrBlank() &&
+        !commonKeyPassword.isNullOrBlank()
+
+    if (hasCommonSigning) {
+        signingConfigs {
+            create("common") {
+                storeFile = file(commonStoreFile)
+                storePassword = commonStorePassword
+                keyAlias = commonKeyAlias
+                keyPassword = commonKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            if (hasCommonSigning) {
+                signingConfig = signingConfigs.getByName("common")
+            }
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -24,7 +49,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasCommonSigning) {
+                signingConfigs.getByName("common")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

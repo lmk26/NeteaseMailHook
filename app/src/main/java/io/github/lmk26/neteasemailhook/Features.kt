@@ -126,6 +126,15 @@ object Features {
         parentKey = SHOW_FILTER_BAR.key
     )
 
+    val HIDE_FILTER_DATA = Feature(
+        key = "hide_filter_data",
+        category = "邮件列表",
+        title = "隐藏数据",
+        summary = "隐藏底部筛选栏中的「数据」按钮",
+        default = false,
+        parentKey = SHOW_FILTER_BAR.key
+    )
+
     val HIDE_FILTER_DATE = Feature(
         key = "hide_filter_date",
         category = "邮件列表",
@@ -193,6 +202,7 @@ object Features {
         SHOW_FILTER_BAR,
         PERSISTENT_FILTER_BAR,
         HIDE_FILTER_BAR_HINT,
+        HIDE_FILTER_DATA,
         HIDE_FILTER_DATE,
         HIDE_FILTER_ATTACH,
         HIDE_FILTER_CONTACT,
@@ -226,6 +236,8 @@ object Features {
     @Volatile var persistentFilterBar: Boolean = PERSISTENT_FILTER_BAR.default
         private set
     @Volatile var hideFilterBarHint: Boolean = HIDE_FILTER_BAR_HINT.default
+        private set
+    @Volatile var hideFilterData: Boolean = HIDE_FILTER_DATA.default
         private set
     @Volatile var hideFilterDate: Boolean = HIDE_FILTER_DATE.default
         private set
@@ -282,6 +294,7 @@ object Features {
             SHOW_FILTER_BAR.key -> showFilterBar = value
             PERSISTENT_FILTER_BAR.key -> persistentFilterBar = value
             HIDE_FILTER_BAR_HINT.key -> hideFilterBarHint = value
+            HIDE_FILTER_DATA.key -> hideFilterData = value
             HIDE_FILTER_DATE.key -> hideFilterDate = value
             HIDE_FILTER_ATTACH.key -> hideFilterAttach = value
             HIDE_FILTER_CONTACT.key -> hideFilterContact = value

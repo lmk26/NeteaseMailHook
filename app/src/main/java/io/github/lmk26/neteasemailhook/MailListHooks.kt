@@ -4,10 +4,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
@@ -36,6 +38,8 @@ object MailListHooks {
         val root: WeakReference<View>,
         val hintText: WeakReference<View>,
         val buttonsScroll: WeakReference<HorizontalScrollView>,
+        val buttonsLayout: WeakReference<LinearLayout>,
+        val btnData: WeakReference<View>,
         val btnDate: WeakReference<View>,
         val btnAttach: WeakReference<View>,
         val btnContact: WeakReference<View>,
@@ -52,6 +56,8 @@ object MailListHooks {
     private val tabLayouts: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
 
     private val savedBottomMargins: WeakHashMap<View, Int> = WeakHashMap()
+    private val savedEndMargins: WeakHashMap<View, Int> = WeakHashMap()
+    private val savedButtonVisibilities: WeakHashMap<View, Int> = WeakHashMap()
 
     @Volatile
     private var minRecyclerBottomPaddingPx: Int = 0
@@ -92,9 +98,15 @@ object MailListHooks {
     @Volatile
     private var recyclerId: Int = 0
 
-    // Indicator child IDs
+    // 筛选栏子视图 ID
     @Volatile
     private var tvIndicatorHintId: Int = 0
+
+    @Volatile
+    private var layoutButtonsId: Int = 0
+
+    @Volatile
+    private var btnDataId: Int = 0
 
     @Volatile
     private var btnDateId: Int = 0
@@ -127,6 +139,8 @@ object MailListHooks {
         if (recyclerId == 0) recyclerId = res.getIdentifier("recycler", "id", pkg)
 
         if (tvIndicatorHintId == 0) tvIndicatorHintId = res.getIdentifier("tv_indicator_hint", "id", pkg)
+        if (layoutButtonsId == 0) layoutButtonsId = res.getIdentifier("layout_buttons", "id", pkg)
+        if (btnDataId == 0) btnDataId = res.getIdentifier("btn_data", "id", pkg)
         if (btnDateId == 0) btnDateId = res.getIdentifier("btn_date", "id", pkg)
         if (btnAttachId == 0) btnAttachId = res.getIdentifier("btn_attach", "id", pkg)
         if (btnContactId == 0) btnContactId = res.getIdentifier("btn_contact", "id", pkg)
@@ -380,10 +394,18 @@ object MailListHooks {
         ensureIds(root.context)
         val hintText = if (tvIndicatorHintId != 0) root.findViewById<View>(tvIndicatorHintId) else null
         val buttonsScroll = findFirstHorizontalScrollView(root)
+        val buttonsLayout = (if (layoutButtonsId != 0) root.findViewById<LinearLayout>(layoutButtonsId) else null)
+            ?: (buttonsScroll?.getChildAt(0) as? LinearLayout)
         if (buttonsScroll != null) {
             saveOriginalBottomMargin(buttonsScroll)
+            buttonsScroll.isHorizontalScrollBarEnabled = false
+            buttonsScroll.isFillViewport = true
+        }
+        if (buttonsLayout != null) {
+            buttonsLayout.gravity = Gravity.CENTER
         }
 
+        val btnData = if (btnDataId != 0) root.findViewById<View>(btnDataId) else null
         val btnDate = if (btnDateId != 0) root.findViewById<View>(btnDateId) else null
         val btnAttach = if (btnAttachId != 0) root.findViewById<View>(btnAttachId) else null
         val btnContact = if (btnContactId != 0) root.findViewById<View>(btnContactId) else null
@@ -391,10 +413,17 @@ object MailListHooks {
         val btnRecent = if (btnRecentId != 0) root.findViewById<View>(btnRecentId) else null
         val btnSkin = if (btnSkinId != 0) root.findViewById<View>(btnSkinId) else null
 
+        val allButtons = listOfNotNull(btnData, btnDate, btnAttach, btnContact, btnListPage, btnRecent, btnSkin)
+        for (btn in allButtons) {
+            saveOriginalEndMargin(btn)
+        }
+
         val refs = IndicatorRefs(
             root = WeakReference(root),
             hintText = WeakReference(hintText),
             buttonsScroll = WeakReference(buttonsScroll),
+            buttonsLayout = WeakReference(buttonsLayout),
+            btnData = WeakReference(btnData),
             btnDate = WeakReference(btnDate),
             btnAttach = WeakReference(btnAttach),
             btnContact = WeakReference(btnContact),
@@ -407,27 +436,27 @@ object MailListHooks {
             indicators.add(refs)
         }
 
-        // Keep hidden indicator sub-views hidden without hooking View.setVisibility globally
-        hintText?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            if (Features.hideFilterBarHint && v.visibility != View.GONE) {
-                v.visibility = View.GONE
+        // 在绘制前守住文字说明与各筛选按钮的隐藏状态（始终返回 true，避免阻塞整窗绘制）
+        root.viewTreeObserver.addOnPreDrawListener(ViewTreeObserver.OnPreDrawListener {
+            if (buttonsScroll != null && buttonsScroll.isHorizontalScrollBarEnabled) {
+                buttonsScroll.isHorizontalScrollBarEnabled = false
             }
-        }
-        val toggleButtons = listOf(
-            btnDate to Features.HIDE_FILTER_DATE,
-            btnAttach to Features.HIDE_FILTER_ATTACH,
-            btnContact to Features.HIDE_FILTER_CONTACT,
-            btnListPage to Features.HIDE_FILTER_LIST_PAGE,
-            btnRecent to Features.HIDE_FILTER_RECENT,
-            btnSkin to Features.HIDE_FILTER_SKIN
-        )
-        for ((btn, feat) in toggleButtons) {
-            btn?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                if (Features.isEnabled(v.context, feat) && !ViewCollapseHelper.isCollapsed(v)) {
-                    ViewCollapseHelper.collapse(v)
-                }
+
+            if (hintText != null && Features.hideFilterBarHint && hintText.visibility != View.GONE) {
+                hintText.visibility = View.GONE
             }
-        }
+
+            enforceFilterButtonHidden(btnData, Features.hideFilterData)
+            enforceFilterButtonHidden(btnDate, Features.hideFilterDate)
+            enforceFilterButtonHidden(btnAttach, Features.hideFilterAttach)
+            enforceFilterButtonHidden(btnContact, Features.hideFilterContact)
+            enforceFilterButtonHidden(btnListPage, Features.hideFilterListPage)
+            enforceFilterButtonHidden(btnRecent, Features.hideFilterRecent)
+            enforceFilterButtonHidden(btnSkin, Features.hideFilterSkin)
+
+            syncVisibleButtonsEndMargin(refs)
+            true
+        })
 
         applyIndicatorContent(refs)
     }
@@ -688,17 +717,95 @@ object MailListHooks {
 
         val buttonsScroll = refs.buttonsScroll.get()
         if (buttonsScroll != null) {
+            buttonsScroll.isHorizontalScrollBarEnabled = false
+            buttonsScroll.isFillViewport = true
             val baseMargin = savedBottomMargins[buttonsScroll] ?: dp(ctx, 45f)
             val targetMargin = if (hideHint) dp(ctx, 16f) else baseMargin
             setBottomMarginIfChanged(buttonsScroll, targetMargin)
         }
+        refs.buttonsLayout.get()?.let { layout ->
+            if (layout.gravity != Gravity.CENTER) {
+                layout.gravity = Gravity.CENTER
+            }
+        }
 
-        refs.btnDate.get()?.let { ViewCollapseHelper.apply(it, Features.isEnabled(ctx, Features.HIDE_FILTER_DATE)) }
-        refs.btnAttach.get()?.let { ViewCollapseHelper.apply(it, Features.isEnabled(ctx, Features.HIDE_FILTER_ATTACH)) }
-        refs.btnContact.get()?.let { ViewCollapseHelper.apply(it, Features.isEnabled(ctx, Features.HIDE_FILTER_CONTACT)) }
-        refs.btnListPage.get()?.let { ViewCollapseHelper.apply(it, Features.isEnabled(ctx, Features.HIDE_FILTER_LIST_PAGE)) }
-        refs.btnRecent.get()?.let { ViewCollapseHelper.apply(it, Features.isEnabled(ctx, Features.HIDE_FILTER_RECENT)) }
-        refs.btnSkin.get()?.let { ViewCollapseHelper.apply(it, Features.isEnabled(ctx, Features.HIDE_FILTER_SKIN)) }
+        applyFilterButtonVisibility(refs.btnData.get(), Features.hideFilterData)
+        applyFilterButtonVisibility(refs.btnDate.get(), Features.hideFilterDate)
+        applyFilterButtonVisibility(refs.btnAttach.get(), Features.hideFilterAttach)
+        applyFilterButtonVisibility(refs.btnContact.get(), Features.hideFilterContact)
+        applyFilterButtonVisibility(refs.btnListPage.get(), Features.hideFilterListPage)
+        applyFilterButtonVisibility(refs.btnRecent.get(), Features.hideFilterRecent)
+        applyFilterButtonVisibility(refs.btnSkin.get(), Features.hideFilterSkin)
+
+        syncVisibleButtonsEndMargin(refs)
+        buttonsScroll?.scrollTo(0, 0)
+    }
+
+    private fun enforceFilterButtonHidden(btn: View?, hide: Boolean): Boolean {
+        if (btn == null || !hide) return false
+        if (btn.visibility != View.GONE) {
+            // 宿主主动将其设为可见时记录真实可见状态，便于关闭隐藏开关后恢复
+            savedButtonVisibilities[btn] = btn.visibility
+            btn.visibility = View.GONE
+            return true
+        }
+        return false
+    }
+
+    private fun applyFilterButtonVisibility(btn: View?, hide: Boolean) {
+        if (btn == null) return
+        if (hide) {
+            if (!savedButtonVisibilities.containsKey(btn)) {
+                savedButtonVisibilities[btn] = btn.visibility
+            }
+            if (btn.visibility != View.GONE) {
+                btn.visibility = View.GONE
+            }
+        } else {
+            val saved = savedButtonVisibilities.remove(btn)
+            if (saved != null && btn.visibility != saved) {
+                btn.visibility = saved
+            }
+        }
+    }
+
+    /**
+     * 让最后一个可见按钮的右边距归零，其余可见按钮保持原右边距，确保按钮组视觉上严格水平居中。
+     */
+    private fun syncVisibleButtonsEndMargin(refs: IndicatorRefs): Boolean {
+        val buttons = arrayOf(
+            refs.btnData.get(),
+            refs.btnDate.get(),
+            refs.btnAttach.get(),
+            refs.btnContact.get(),
+            refs.btnListPage.get(),
+            refs.btnRecent.get(),
+            refs.btnSkin.get()
+        )
+        var lastVisible: View? = null
+        for (b in buttons) {
+            if (b != null && b.visibility == View.VISIBLE) {
+                lastVisible = b
+            }
+        }
+        var changed = false
+        for (b in buttons) {
+            if (b == null || b.visibility != View.VISIBLE) continue
+            val mlp = b.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+            val targetEnd = if (b === lastVisible) 0 else (savedEndMargins[b] ?: mlp.marginEnd)
+            if (mlp.marginEnd != targetEnd) {
+                mlp.marginEnd = targetEnd
+                b.layoutParams = mlp
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    private fun saveOriginalEndMargin(view: View) {
+        if (savedEndMargins.containsKey(view)) return
+        val mlp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        savedEndMargins[view] = mlp.marginEnd
     }
 
     private fun resolveTabHeight(ctx: Context): Int {
