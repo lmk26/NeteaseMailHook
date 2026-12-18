@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NeteaseMailHook</string>
+    <string name="xposed_description">优化网易邮箱大师 / 网易邮箱界面（去除侧边栏推荐工具卡片等），设置入口位于邮箱侧边栏底部</string>
+</resources>
